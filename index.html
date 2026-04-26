@@ -1,0 +1,437 @@
+﻿<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ChatCoin 企業級聊天室</title>
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-database-compat.js"></script>
+<style>
+    body { font-family: 'Segoe UI', sans-serif; background-color: #f0f2f5; margin: 0; padding: 10px; }
+    .container { max-width: 600px; margin: 0 auto; background: white; border-radius: 10px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); overflow: hidden; }
+    .header { background: #4A90E2; color: white; padding: 15px; display: flex; justify-content: space-between; align-items: center; }
+    .nav { display: flex; background: #357ABD; padding: 10px; gap: 5px; overflow-x: auto;}
+    .nav button { background: rgba(255,255,255,0.2); border: none; color: white; padding: 8px 12px; border-radius: 5px; cursor: pointer; white-space: nowrap; font-size: 13px;}
+    .nav button.active-btn { background: rgba(255,255,255,0.6); font-weight: bold; }
+    .content { padding: 15px; min-height: 400px; }
+    .tab { display: none; }
+    .tab.active { display: block; }
+    .btn { border: none; padding: 8px 12px; border-radius: 5px; cursor: pointer; color: white; font-size: 13px;}
+    input, select { width: 100%; padding: 10px; margin: 5px 0 10px 0; border: 1px solid #ccc; border-radius: 5px; box-sizing: border-box;}
+    #chat-box { height: 300px; overflow-y: auto; background: #fafafa; border: 1px solid #ddd; padding: 10px; margin-bottom: 10px; border-radius: 5px; }
+    .msg { margin-bottom: 8px; font-size: 14px; }
+    .msg-name { font-weight: bold; color: #4A90E2; }
+    .sticker-msg { max-height: 90px; display: block; margin-top: 5px; }
+    .user-list li { padding: 10px; border-bottom: 1px solid #eee; display: flex; justify-content: space-between; align-items: center; background: #fdfdfd; margin-bottom: 5px; border-radius: 5px; font-size: 14px;}
+    .admin-card { background: #fff5f5; border: 1px solid #feb2b2; padding: 10px; border-radius: 5px; margin-bottom: 10px; }
+    #sticker-picker { display: none; background: #eee; padding: 10px; border-radius: 5px; margin-bottom: 10px; overflow-x: auto; white-space: nowrap; }
+    .sticker-item { height: 50px; width: 50px; margin-right: 5px; cursor: pointer; background: white; border-radius: 5px;}
+    .market-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .market-card { border: 1px solid #ddd; padding: 8px; border-radius: 5px; text-align: center; font-size: 12px;}
+    .market-card img { height: 60px; }
+</style>
+</head>
+<body>
+
+<div class="container" id="login-screen">
+    <div style="background: #3cba54; color: white; text-align: center; padding: 12px; font-weight: bold;">☑️ 伺服器連線成功！</div>
+    <div class="content" style="text-align: center; padding: 40px 20px;">
+        <h2 style="font-size: 28px; margin-bottom: 25px;">聊天室</h2>
+        <input type="text" id="username" placeholder="輸入玩家帳號">
+        <input type="password" id="password" placeholder="輸入密碼">
+        <div style="display: flex; gap: 10px;">
+            <button class="btn" style="flex: 1; background: #0056b3; padding: 12px;" onclick="login()">登入</button>
+            <button class="btn" style="flex: 1; background: #28a745; padding: 12px;" onclick="register()">註冊</button>
+        </div>
+    </div>
+</div>
+
+<div class="container" id="main-screen" style="display: none;">
+    <div class="header">
+        <span id="user-greeting" style="font-weight:bold;">載入中...</span>
+        <span style="background:rgba(0,0,0,0.2); padding:5px 10px; border-radius:15px;">💰 <strong id="coin-balance">0</strong></span>
+    </div>
+    <div class="nav">
+        <button id="btn-chat-tab" class="active-btn" onclick="switchTab('chat-tab')">💬 聊天</button>
+        <button id="btn-social-tab" onclick="switchTab('social-tab')">👤 好友</button>
+        <button id="btn-group-tab" onclick="switchTab('group-tab')">🛡️ 群組</button>
+        <button id="btn-market-tab" onclick="switchTab('market-tab')">🏪 市集</button>
+        <button id="btn-scratch-tab" onclick="switchTab('scratch-tab')">🎰 刮刮樂</button>
+        <button id="btn-admin-tab" style="display:none; background:#e53e3e;" onclick="switchTab('admin-tab')">🛠️ 聊天室老闆</button>
+    </div>
+
+    <div class="content">
+        <div id="chat-tab" class="tab active">
+            <select id="room-selector" onchange="changeChatRoom()"><option value="world">🌍 世界頻道</option></select>
+            <div id="chat-box"></div>
+            <div id="sticker-picker"></div>
+            <div style="display:flex; gap:5px;">
+                <button class="btn" style="background:#FF9800;" onclick="toggleStickers()">😀</button>
+                <input type="text" id="msg-input" placeholder="訊息..." style="margin:0; flex:1;" onkeypress="if(event.key==='Enter') sendMessage('text')">
+                <button class="btn" style="background:#4CAF50;" onclick="sendMessage('text')">發送</button>
+            </div>
+        </div>
+
+        <div id="social-tab" class="tab">
+            <h3>新增好友</h3>
+            <div style="display:flex; gap:5px;"><input type="text" id="friend-in" placeholder="玩家名稱"><button class="btn" style="background:#4A90E2;" onclick="sendFriendReq()">申請</button></div>
+            <hr>
+            <h4>待核准 <span id="req-count"></span></h4>
+            <ul class="user-list" id="req-list"></ul>
+            <h4>我的好友 (點擊可私聊)</h4>
+            <ul class="user-list" id="friend-list"></ul>
+        </div>
+
+        <div id="group-tab" class="tab">
+            <h3>建立或加入群組 (上限 10 個)</h3>
+            <input type="text" id="group-in" placeholder="群組名稱">
+            <div style="display:flex; gap:5px;">
+                <button class="btn" style="flex:1; background:#9C27B0;" onclick="createGroup()">創立群組</button>
+                <button class="btn" style="flex:1; background:#4CAF50;" onclick="joinGroup()">申請加入</button>
+            </div>
+            <hr>
+            <h4>我是群長 (審核成員)</h4>
+            <ul class="user-list" id="group-admin-list"></ul>
+        </div>
+
+        <div id="market-tab" class="tab">
+            <h3>上架貼圖</h3>
+            <input type="text" id="stk-name" placeholder="名稱">
+            <input type="text" id="stk-url" placeholder="圖片網址(.png)">
+            <input type="number" id="stk-price" placeholder="價格">
+            <button class="btn" style="width:100%; background:#FF9800;" onclick="publishSticker()">上架販售</button>
+            <hr>
+            <div class="market-grid" id="market-list"></div>
+        </div>
+
+        <div id="scratch-tab" class="tab">
+            <div style="text-align:center; padding:30px; background:#ffd700; border-radius:10px; border:3px dashed #d4af37;">
+                <button class="btn" id="scratch-btn" onclick="playScratch()" style="background:#e53935; font-size:18px;">試試手氣 (25 幣)</button>
+                <p id="scratch-result"></p>
+            </div>
+        </div>
+
+        <div id="admin-tab" class="tab">
+            <h2 style="color:#c53030;">👑 聊天室老闆後台管理</h2>
+            
+            <h4>玩家管理 (查密碼/改錢/刪除)</h4>
+            <div id="admin-user-list"></div>
+            
+            <hr>
+            <h4>群組管理</h4>
+            <div id="admin-group-list"></div>
+            
+            <hr>
+            <h4>市集管理 (強制下架)</h4>
+            <div id="admin-stk-list"></div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const firebaseConfig = {
+  apiKey: "AIzaSyAtt8nqoAEAf559v0upIn3EI3bRPjCP8bo",
+  authDomain: "chat-99938.firebaseapp.com",
+  databaseURL: "https://chat-99938-default-rtdb.firebaseio.com",
+  projectId: "chat-99938",
+  storageBucket: "chat-99938.firebasestorage.app",
+  messagingSenderId: "680276999291",
+  appId: "1:680276999291:web:fddc057cfa645d07daf6de",
+  measurementId: "G-CDTZHC1CJ5"
+};
+
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+
+    let currentUsername = "";
+    let localCoins = 0;
+    let currentRoomPath = "world";
+    let chatListener = null;
+    let myStickers = {};
+    let isAdmin = false;
+
+    // --- 登入與註冊 ---
+    function register() {
+        const u = document.getElementById('username').value.trim();
+        const p = document.getElementById('password').value.trim();
+        if(!u || !p) return alert('請輸入帳密');
+        db.ref('users/'+u).once('value', s => {
+            if(s.exists()) return alert('帳號已存在');
+            db.ref('users/'+u).set({ password:p, coins:100, stickers: {'hello':'https://cdn-icons-png.flaticon.com/512/7282/7282103.png'} });
+            alert('註冊成功！預送 100 幣');
+        });
+    }
+
+    function login() {
+        const u = document.getElementById('username').value.trim();
+        const p = document.getElementById('password').value.trim();
+        db.ref('users/'+u).once('value', s => {
+            if(!s.exists() || s.val().password !== p) return alert('帳密錯誤');
+            currentUsername = u;
+            isAdmin = s.val().isAdmin || false;
+            
+            document.getElementById('login-screen').style.display = 'none';
+            document.getElementById('main-screen').style.display = 'block';
+            
+            // 如果是老闆，打招呼的地方也會特別不一樣
+            const greetingName = isAdmin ? "👑 聊天室老闆 " + u : u;
+            document.getElementById('user-greeting').innerText = '哈囉，' + greetingName;
+            
+            if(isAdmin) document.getElementById('btn-admin-tab').style.display = 'block';
+
+            // 啟動監聽
+            db.ref('users/'+u+'/coins').on('value', ss => { localCoins = ss.val() || 0; document.getElementById('coin-balance').innerText = localCoins; });
+            db.ref('users/'+u+'/stickers').on('value', ss => { myStickers = ss.val() || {}; updateStickerUI(); });
+            
+            listenGroups();
+            listenSocial();
+            changeChatRoom();
+            listenMarket();
+            if(isAdmin) listenAdmin();
+        });
+    }
+
+    // --- 聊天功能 ---
+    function changeChatRoom() {
+        const sel = document.getElementById('room-selector');
+        currentRoomPath = sel.value;
+        const box = document.getElementById('chat-box');
+        box.innerHTML = '<div style="text-align:center; color:#999; font-size:12px;">--- 載入中 ---</div>';
+        
+        if(chatListener) chatListener.ref.off('child_added', chatListener.cb);
+        
+        let path = (currentRoomPath === 'world') ? 'messages' : 
+                   (currentRoomPath.startsWith('p_')) ? 'private_chat/'+currentRoomPath : 
+                   'groups/'+currentRoomPath+'/messages';
+
+        const ref = db.ref(path).limitToLast(50);
+        const cb = ref.on('child_added', s => {
+            const d = s.val();
+            const div = document.createElement('div');
+            div.className = 'msg';
+            
+            let nameColor = '#4A90E2'; // 一般玩家顏色
+            if (d.sender === '📢 系統') nameColor = 'red';
+            if (d.sender.includes('👑(聊天室老闆)')) nameColor = '#e53e3e'; // 老闆發言的專屬紅色
+
+            const content = (d.type === 'sticker') ? `<img src="${d.text}" class="sticker-msg">` : `<span>${d.text}</span>`;
+            div.innerHTML = `<span class="msg-name" style="color:${nameColor}">${d.sender}:</span> ${content}`;
+            box.appendChild(div);
+            box.scrollTop = box.scrollHeight;
+        });
+        chatListener = { ref, cb };
+    }
+
+    function sendMessage(type, val) {
+        const txt = (type === 'text') ? document.getElementById('msg-input').value.trim() : val;
+        if(!txt) return;
+        
+        let path = (currentRoomPath === 'world') ? 'messages' : 
+                   (currentRoomPath.startsWith('p_')) ? 'private_chat/'+currentRoomPath : 
+                   'groups/'+currentRoomPath+'/messages';
+                   
+        // 判斷是否為老闆，如果是的話，發言會自動加上超帥的稱號！
+        let displaySenderName = isAdmin ? "👑(聊天室老闆) " + currentUsername : currentUsername;
+
+        db.ref(path).push({ sender: displaySenderName, text: txt, type: type });
+        if(type==='text') document.getElementById('msg-input').value = '';
+    }
+
+    function toggleStickers() {
+        const p = document.getElementById('sticker-picker');
+        p.style.display = (p.style.display === 'block') ? 'none' : 'block';
+    }
+
+    function updateStickerUI() {
+        const p = document.getElementById('sticker-picker'); p.innerHTML = '';
+        for(let k in myStickers) {
+            const img = document.createElement('img'); img.src = myStickers[k]; img.className = 'sticker-item';
+            img.onclick = () => { sendMessage('sticker', myStickers[k]); toggleStickers(); };
+            p.appendChild(img);
+        }
+    }
+
+    // --- 好友與私聊 ---
+    function sendFriendReq() {
+        const t = document.getElementById('friend-in').value.trim();
+        if(!t || t === currentUsername) return;
+        db.ref('users/'+t+'/reqs/'+currentUsername).set(true).then(()=>alert('申請已送出'));
+    }
+
+    function listenSocial() {
+        db.ref('users/'+currentUsername+'/reqs').on('value', s => {
+            const list = document.getElementById('req-list'); list.innerHTML = '';
+            s.forEach(c => {
+                list.innerHTML += `<li>${c.key} <button class="btn" style="background:#4CAF50;" onclick="acceptFriend('${c.key}')">同意</button></li>`;
+            });
+        });
+        db.ref('users/'+currentUsername+'/friends').on('value', s => {
+            const list = document.getElementById('friend-list'); list.innerHTML = '';
+            s.forEach(c => {
+                list.innerHTML += `<li>⭐ ${c.key} <button class="btn" style="background:#FF9800;" onclick="startPrivate('${c.key}')">💬 私聊</button></li>`;
+            });
+        });
+    }
+
+    function acceptFriend(name) {
+        db.ref('users/'+currentUsername+'/friends/'+name).set(true);
+        db.ref('users/'+name+'/friends/'+currentUsername).set(true);
+        db.ref('users/'+currentUsername+'/reqs/'+name).remove();
+    }
+
+    function startPrivate(name) {
+        const roomID = [currentUsername, name].sort().join('_');
+        const sel = document.getElementById('room-selector');
+        const val = 'p_' + roomID;
+        if(![...sel.options].some(o => o.value === val)) {
+            const opt = new Option('👤 私聊: ' + name, val);
+            sel.add(opt);
+        }
+        sel.value = val;
+        changeChatRoom();
+        switchTab('chat-tab');
+    }
+
+    // --- 群組功能 ---
+    function createGroup() {
+        const g = document.getElementById('group-in').value.trim();
+        if(!g) return;
+        db.ref('users/'+currentUsername+'/groups').once('value', s => {
+            if(s.numChildren() >= 10) return alert('最多隻能加入 10 個群組');
+            db.ref('groups/'+g).set({ creator: currentUsername, members: { [currentUsername]: true } });
+            db.ref('users/'+currentUsername+'/groups/'+g).set(true);
+            alert('群組建立成功，你已自動加入');
+        });
+    }
+
+    function joinGroup() {
+        const g = document.getElementById('group-in').value.trim();
+        db.ref('groups/'+g).once('value', s => {
+            if(!s.exists()) return alert('群組不存在');
+            db.ref('users/'+currentUsername+'/groups').once('value', gs => {
+                if(gs.numChildren() >= 10) return alert('最多隻能加入 10 個群組');
+                db.ref('groups/'+g+'/reqs/'+currentUsername).set(true);
+                alert('已發送加入申請');
+            });
+        });
+    }
+
+    function listenGroups() {
+        db.ref('users/'+currentUsername+'/groups').on('value', s => {
+            const sel = document.getElementById('room-selector');
+            const oldVals = [...sel.options].filter(o => o.value==='world' || o.value.startsWith('p_'));
+            sel.innerHTML = '';
+            oldVals.forEach(o => sel.add(o));
+            s.forEach(c => sel.add(new Option('🛡️ 群組: '+c.key, c.key)));
+        });
+
+        db.ref('groups').on('value', s => {
+            const list = document.getElementById('group-admin-list'); list.innerHTML = '';
+            s.forEach(g => {
+                if(g.val().creator === currentUsername && g.val().reqs) {
+                    for(let name in g.val().reqs) {
+                        list.innerHTML += `<li>[${g.key}] ${name} <button class="btn" style="background:#4CAF50;" onclick="approveGroup('${g.key}','${name}')">核准</button></li>`;
+                    }
+                }
+            });
+        });
+    }
+
+    function approveGroup(g, name) {
+        db.ref('groups/'+g+'/members/'+name).set(true);
+        db.ref('users/'+name+'/groups/'+g).set(true);
+        db.ref('groups/'+g+'/reqs/'+name).remove();
+    }
+
+    // --- 市集與刮刮樂 ---
+    function publishSticker() {
+        const n = document.getElementById('stk-name').value;
+        const u = document.getElementById('stk-url').value;
+        const p = parseInt(document.getElementById('stk-price').value);
+        if(!n || !u || !p) return;
+        db.ref('market/'+n).set({ url:u, price:p, creator:currentUsername });
+        alert('上架成功');
+    }
+
+    function listenMarket() {
+        db.ref('market').on('value', s => {
+            const list = document.getElementById('market-list'); list.innerHTML = '';
+            s.forEach(c => {
+                const d = c.val();
+                list.innerHTML += `<div class="market-card"><img src="${d.url}"><br>${c.key}<br><span style="color:red;">💰${d.price}</span><br><button class="btn" style="background:#FF9800; padding:3px; font-size:11px;" onclick="buySticker('${c.key}',${d.price},'${d.url}','${d.creator}')">購買</button></div>`;
+            });
+        });
+    }
+
+    function buySticker(n, p, u, creator) {
+        if(localCoins < p) return alert('錢不夠');
+        db.ref('users/'+currentUsername+'/coins').set(localCoins - p);
+        db.ref('users/'+currentUsername+'/stickers/'+n).set(u);
+        db.ref('users/'+creator+'/coins').once('value', s => { db.ref('users/'+creator+'/coins').set((s.val()||0)+p); });
+        alert('購買成功');
+    }
+
+    function playScratch() {
+        if(localCoins < 25) return alert('錢不夠');
+        db.ref('users/'+currentUsername+'/coins').set(localCoins - 25);
+        const res = document.getElementById('scratch-result');
+        res.innerText = "刮開中...";
+        setTimeout(() => {
+            if(Math.random() < 0.1) {
+                const w = [50,75,100,150,300,500][Math.floor(Math.random()*6)];
+                db.ref('users/'+currentUsername+'/coins').set(localCoins + w);
+                res.innerHTML = `<span style="color:red; font-size:20px;">🎉 中獎 ${w} 幣！</span>`;
+                db.ref('messages').push({sender:'📢 系統', text:`${currentUsername} 刮中 ${w} 幣！`});
+            } else { res.innerText = "銘謝惠顧"; }
+        }, 1000);
+    }
+
+    // --- 🛠️ 老闆功能系統 ---
+    function listenAdmin() {
+        db.ref('users').on('value', s => {
+            const container = document.getElementById('admin-user-list'); container.innerHTML = '';
+            s.forEach(u => {
+                const d = u.val();
+                container.innerHTML += `<div class="admin-card">
+                    <b>帳號: ${u.key}</b> (密碼: ${d.password})<br>
+                    錢數: <input type="number" value="${d.coins}" id="adm-coin-${u.key}" style="width:80px;"> 
+                    <button class="btn" style="background:#4A90E2;" onclick="adminSetCoin('${u.key}')">修改</button>
+                    <button class="btn" style="background:black;" onclick="adminDeleteUser('${u.key}')">刪除玩家</button>
+                </div>`;
+            });
+        });
+
+        db.ref('groups').on('value', s => {
+            const container = document.getElementById('admin-group-list'); container.innerHTML = '';
+            s.forEach(g => {
+                container.innerHTML += `<div class="admin-card">
+                    <b>群組: ${g.key}</b> (群長: ${g.val().creator}) 
+                    <button class="btn" style="background:black;" onclick="adminDeleteGroup('${g.key}')">解散群組</button>
+                </div>`;
+            });
+        });
+
+        db.ref('market').on('value', s => {
+            const container = document.getElementById('admin-stk-list'); container.innerHTML = '';
+            s.forEach(stk => {
+                container.innerHTML += `<div class="admin-card">
+                    貼圖: ${stk.key} <button class="btn" style="background:#e53e3e;" onclick="adminDeleteSticker('${stk.key}')">強制下架</button>
+                </div>`;
+            });
+        });
+    }
+
+    function adminSetCoin(u) { const val = parseInt(document.getElementById('adm-coin-'+u).value); db.ref('users/'+u+'/coins').set(val); alert('已修改'); }
+    function adminDeleteUser(u) { if(confirm('確定刪除玩家 '+u+'？')) db.ref('users/'+u).remove(); }
+    function adminDeleteGroup(g) { if(confirm('確定解散群組 '+g+'？')) db.ref('groups/'+g).remove(); }
+    function adminDeleteSticker(s) { if(confirm('確定下架貼圖 '+s+'？')) db.ref('market/'+s).remove(); }
+
+    function switchTab(t) {
+        document.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));
+        document.querySelectorAll('.nav button').forEach(x => x.classList.remove('active-btn'));
+        document.getElementById(t).classList.add('active');
+        document.getElementById('btn-'+t).classList.add('active-btn');
+    }
+</script>
+</body>
+</html>
